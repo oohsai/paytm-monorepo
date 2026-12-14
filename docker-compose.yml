@@ -1,0 +1,60 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: paytm
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      retries: 30
+
+  migrate:
+    build:
+      context: .
+      target: build
+    command: npm run db:migrate
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/paytm
+    depends_on:
+      db:
+        condition: service_healthy
+
+  user-app:
+    build:
+      context: .
+      args:
+        APP: user-app
+    ports:
+      - "3001:3000"
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/paytm
+      NEXTAUTH_URL: ${USER_APP_URL:-http://localhost:3001}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?set NEXTAUTH_SECRET}
+      BANK_WEBHOOK_SECRET: ${BANK_WEBHOOK_SECRET:?set BANK_WEBHOOK_SECRET}
+      MOCK_BANK: ${MOCK_BANK:-false}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  merchant-app:
+    build:
+      context: .
+      args:
+        APP: merchant-app
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/paytm
+      NEXTAUTH_URL: ${MERCHANT_APP_URL:-http://localhost:3000}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?set NEXTAUTH_SECRET}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  db-data:
