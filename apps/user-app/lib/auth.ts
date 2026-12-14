@@ -1,67 +1,41 @@
 import db from "@repo/db/client";
-import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcrypt";
+import type { NextAuthOptions } from "next-auth";
+import CredentialsProvider from "next-auth/providers/credentials";
+import { isPassword, isPhoneNumber } from "./phone";
+import { allow, reset } from "./rate-limit";
 
-export const authOptions = {
+// Keeps the response time equal for unknown numbers.
+const DUMMY_HASH = bcrypt.hashSync("unused-password", 10);
+
+export const authOptions: NextAuthOptions = {
   providers: [
     CredentialsProvider({
-      name: "Credentails",
+      name: "Credentials",
       credentials: {
-        phone: {
-          label: "Phone Number",
-          type: "text",
-          placeholder: "0000000000",
-        },
-        password: {
-          label: "Password",
-          type: "password",
-          placeholder: "Your Password",
-        },
+        phone: { label: "Phone number", type: "tel" },
+        password: { label: "Password", type: "password" },
       },
-      async authorize(credentials: any) {
-        const hashedPassword = await bcrypt.hash(credentials.password, 10);
-        const existingUser = await db.user.findFirst({
-          where: {
-            number: credentials.phone,
-          },
-        });
-        if (existingUser) {
-          const passwordValidation = await bcrypt.compare(
-            credentials.password,
-            existingUser.password
-          );
-          if (passwordValidation) {
-            return {
-              id: existingUser.id.toString(),
-              username: existingUser.name,
-              number: existingUser.number,
-            };
-          }
-          return null;
-        }
-        try {
-          const user = await db.user.create({
-            data: {
-              number: credentials.phone,
-              password: hashedPassword,
-            },
-          });
-          return {
-            id: user.id.toString(),
-            name: user.name,
-            number: user.number,
-          };
-        } catch (error) {
-          console.log(error);
-        }
-        return null;
+      async authorize(credentials) {
+        const phone = credentials?.phone ?? "";
+        const password = credentials?.password ?? "";
+        if (!isPhoneNumber(phone) || !isPassword(password)) return null;
+        if (!allow(phone)) return null;
+
+        const user = await db.user.findUnique({ where: { number: phone } });
+        const valid = await bcrypt.compare(password, user?.password ?? DUMMY_HASH);
+        if (!user || !valid) return null;
+
+        reset(phone);
+        return { id: String(user.id), name: user.name };
       },
     }),
   ],
-  secret: process.env.JWT_SECRET || "secret",
+  pages: { signIn: "/signin" },
+  session: { strategy: "jwt", maxAge: 60 * 60 * 12 },
   callbacks: {
-    async session({ token, session }: any) {
-      session.user.id = token.sub;
+    async session({ token, session }) {
+      session.user.id = token.sub ?? "";
       return session;
     },
   },

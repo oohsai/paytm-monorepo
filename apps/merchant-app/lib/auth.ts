@@ -1,51 +1,38 @@
-import GoogleProvider from "next-auth/providers/google";
 import db from "@repo/db/client";
+import type { NextAuthOptions } from "next-auth";
+import GoogleProvider from "next-auth/providers/google";
 
-export const authOptions = {
+export const authOptions: NextAuthOptions = {
   providers: [
     GoogleProvider({
-      clientId: process.env.GOOGLE_CLIENT_ID || "",
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET || "",
+      clientId: process.env.GOOGLE_CLIENT_ID ?? "",
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
     }),
   ],
+  session: { strategy: "jwt", maxAge: 60 * 60 * 12 },
+  // Both apps run on localhost in development. A separate name stops a cookie clash.
+  cookies: {
+    sessionToken: {
+      name: "merchant.session-token",
+      options: {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        secure: process.env.NEXTAUTH_URL?.startsWith("https://") ?? false,
+      },
+    },
+  },
   callbacks: {
-    async signIn({
-      user,
-      account,
-    }: {
-      user: {
-        email: string;
-        name: string;
-      };
-      account: {
-        provider: "google" | "github";
-      };
-    }) {
-      console.log("hi signin");
-      if (!user || !user.email) {
-        return false;
-      }
+    async signIn({ user, profile }) {
+      const verified = (profile as { email_verified?: boolean } | undefined)?.email_verified;
+      if (!user.email || !verified) return false;
 
       await db.merchant.upsert({
-        select: {
-          id: true,
-        },
-        where: {
-          email: user.email,
-        },
-        create: {
-          email: user.email,
-          name: user.name,
-          auth_type: account.provider === "google" ? "Google" : "Github", // Use a prisma type here
-        },
-        update: {
-          name: user.name,
-          auth_type: account.provider === "google" ? "Google" : "Github", // Use a prisma type here
-        },
+        where: { email: user.email },
+        create: { email: user.email, name: user.name, auth_type: "Google" },
+        update: { name: user.name, auth_type: "Google" },
       });
-
       return true;
     },
   },
-  secret: process.env.NEXTAUTH_SECRET || "secret",
 };
