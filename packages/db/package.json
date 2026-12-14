@@ -2,9 +2,23 @@
   "name": "@repo/db",
   "version": "1.0.0",
   "dependencies": {
-    "@prisma/client": "^5.11.0"
+    "@prisma/client": "^5.22.0"
   },
   "exports": {
-    "./client": "./index.ts"
-  }
+    "./client": "./index.ts",
+    "./wallet": "./src/wallet.ts"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "*",
+    "@types/node": "^22.0.0",
+    "prisma": "^5.22.0",
+    "typescript": "^5.9.0"
+  },
+  "scripts": {
+    "generate": "prisma generate",
+    "migrate": "prisma migrate deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "type": "module"
 }
